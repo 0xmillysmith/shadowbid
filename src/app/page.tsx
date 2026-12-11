@@ -20,6 +20,12 @@ const ABI = [
   "function currentClaim() external view returns (address claimant, uint8 face, uint8 quantity, bool active, bool resolved, bool wasTrue)",
 ];
 
+declare global {
+  interface Window {
+    ethereum?: any;
+  }
+}
+
 export default function Home() {
   const [account, setAccount] = useState("");
   const [dice, setDice] = useState<string[]>([]);
@@ -109,7 +115,10 @@ export default function Home() {
       }));
 
       const decrypted = await sdk.decryption.decryptValues(requests);
-      const diceValues = handles.map((h: string) => decrypted[h]?.toString() || "?");
+      const diceValues = handles.map((h: string) => {
+        const val = (decrypted as any)[h];
+        return val !== undefined ? val.toString() : "?";
+      });
 
       setDice(diceValues);
       setStatus("Dice decrypted");
