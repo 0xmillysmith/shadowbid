@@ -161,7 +161,7 @@ export default function Home() {
       const signer = await provider.getSigner();
       const address = await signer.getAddress();
 
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, provider);
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
       const handle = await contract.getMyBid();
 
       const publicClient = createPublicClient({ chain: sepolia, transport: http() });
@@ -235,6 +235,7 @@ export default function Home() {
                 />
 
                 <label className="block text-sm text-zinc-400 mb-2">Upload Image</label>
+                <p className="text-xs text-zinc-500 mb-2">Preview only: this image is stored in this browser and is not shared with other bidders.</p>
                 <input
                   type="file"
                   accept="image/*"
@@ -274,7 +275,7 @@ export default function Home() {
                 <div className="flex justify-center gap-8 mt-4 text-sm">
                   <div>
                     <span className="text-zinc-400">Bidders </span>
-                    <span className="font-medium">{bidderCount}/25</span>
+                    <span className="font-medium">{bidderCount}</span>
                   </div>
                   <div>
                     <span className="text-zinc-400">Time </span>
@@ -291,7 +292,7 @@ export default function Home() {
               <div>
                 <input
                   type="number"
-                  placeholder="Your secret bid ($)"
+                  placeholder="Your secret bid amount"
                   value={bidAmount}
                   onChange={(e) => setBidAmount(e.target.value)}
                   className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 mb-3"
@@ -310,7 +311,7 @@ export default function Home() {
                 onClick={revealMyBid}
                 className="w-full bg-purple-600 hover:bg-purple-500 py-3 rounded-xl font-medium"
               >
-                Reveal My Bid
+                Decrypt My Bid
               </button>
             )}
 
