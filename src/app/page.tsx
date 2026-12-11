@@ -139,7 +139,7 @@ export default function Home() {
       return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
     }
     if (
-      !/^\\d+$/.test(bidAmount) ||
+      !/^\d+$/.test(bidAmount) ||
       BigInt(bidAmount || "0") <= 0n ||
       BigInt(bidAmount || "0") > 18446744073709551615n
     ) {
