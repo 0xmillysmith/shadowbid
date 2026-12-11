@@ -123,13 +123,13 @@ export default function Home() {
       return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
     }
     if (!itemNameInput.trim()) return setStatus("Enter a round name");
-    setStatus("Starting auction...");
+    setStatus("Starting demo round...");
     const provider = new ethers.BrowserProvider(window.ethereum);
     const signer = await provider.getSigner();
     const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
     const tx = await contract.startAuction(itemNameInput);
     await tx.wait();
-    setStatus("Auction started!");
+    setStatus("Demo round started!");
     setItemNameInput("");
     loadInfo();
   }
@@ -176,7 +176,7 @@ export default function Home() {
     const tx = await contract.placeBid(encryptedValues[0], inputProof);
     await tx.wait();
 
-    setStatus("Bid placed successfully");
+    setStatus("Score submitted successfully");
     setBidAmount("");
     loadInfo();
   }
@@ -214,7 +214,7 @@ export default function Home() {
       ]);
 
       setMyBid(decrypted[handle]?.toString() || "Unknown");
-      setStatus("Your bid revealed");
+      setStatus("Your score decrypted");
     } catch (err: any) {
       setStatus(err.shortMessage || err.message || "No bid found");
     }
@@ -233,6 +233,7 @@ export default function Home() {
       const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
       const tx = await contract.endAuction();
       const receipt = await tx.wait();
+      if (!receipt) throw new Error("Transaction receipt was not available.");
 
       const count = Number(await contract.getBidderCount());
       if (count === 0) {
@@ -272,7 +273,9 @@ export default function Home() {
       });
 
       const sdk = new ZamaSDK(config);
-      const result = await sdk.decryption.decryptPublicValues([winnerHandle]);
+      const result = await sdk.decryption.decryptPublicValues([
+        winnerHandle as `0x${string}`,
+      ]);
       const auctionId = await contract.currentAuctionId();
 
       const finalizeTx = await contract.finalizeWinner(
@@ -424,7 +427,7 @@ export default function Home() {
 
             {myBid && (
               <div className="text-2xl font-bold text-green-400">
-                Your score: ${myBid} points
+                Your score: {myBid} points
               </div>
             )}
 
