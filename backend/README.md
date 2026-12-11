@@ -22,7 +22,7 @@ A strict greater-than comparison is used. When scores tie, the earlier submitted
 
 - Node.js 20 or newer
 - npm
-- A MetaMask-compatible wallet is not needed to run the local contract tests.
+- A wallet is not needed to run the local contract tests.
 
 ## Install and run
 
@@ -34,11 +34,13 @@ npm run compile
 npm test
 ```
 
-The test suite uses the FHEVM Hardhat mock environment. It is a local development test, not evidence that the contract has been deployed or verified on Sepolia.
+The tests use the FHEVM Hardhat mock environment. They cover encrypted input submission, a participant decrypting their own score, duplicate-bid rejection, the timer, and closing an empty round. The encrypted-leader comparison and public winner-decryption proof still need a full end-to-end test before any deployment.
+
+These are local development tests, not evidence that the contract has been deployed or verified on Sepolia.
 
 ## Sepolia environment
 
-Copy `.env.example` to `.env` and add your own Sepolia RPC URL and a dedicated testnet deployer private key. Do not use a wallet that holds valuable assets, and never commit the `.env` file.
+Copy `.env.example` to `.env` and add your own Sepolia RPC URL and a dedicated testnet deployer private key. The Hardhat configuration loads this file locally. Do not use a wallet that holds valuable assets, and never commit the `.env` file.
 
 This initial workspace does not include a deployment task yet. Deployment will be added after compilation and the FHE tests pass.
 
@@ -50,7 +52,7 @@ The winner flow also requires off-chain public decryption and submission of the 
 
 ## Security notes
 
-- Scores are encrypted, but auction metadata and bidder addresses are public.
+- Scores are encrypted, but round metadata and bidder addresses are public.
 - The winner address is intentionally revealed after the round closes.
 - No bid score is publicly revealed by the winner-resolution flow.
 - This is a prototype and has not undergone an independent security audit.
