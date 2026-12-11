@@ -1,94 +1,85 @@
 # ShadowBid
 
-**A confidential sealed-bid auction prototype built with Next.js and Zama's FHE tooling.**
+**ShadowBid is an educational confidential sealed-bid game prototype using Zama FHEVM.**
 
-ShadowBid explores a simple idea: bidders should be able to compete without exposing their bid amounts to everyone watching the blockchain. Participants submit encrypted bid values, and the auction is intended to determine the result while preserving bid confidentiality.
+Participants submit private demo-point scores. The contract compares the encrypted scores and reveals only the winning participant after the round closes and the public-decryption proof is verified.
 
-> **Important:** The confidentiality and fairness guarantees depend on the deployed Solidity contract, its FHE access-control permissions, and its result-decryption flow. This repository currently contains the frontend only; review the deployed contract and its verified source before making security claims.
+> **Prototype scope:** Scores are demo points only. This repository is not designed to accept money, tokens, NFTs, valuable assets, entry fees, or to pay prizes. It is not a production auction or gambling application.
 
-## Current frontend
+## Repository structure
 
-The current interface includes:
+- `src/` — Next.js frontend.
+- `backend/contracts/ShadowBid.sol` — FHEVM smart contract.
+- `backend/test/ShadowBid.ts` — local Hardhat tests.
+- `backend/hardhat.config.ts` — Hardhat and FHEVM configuration.
 
-- MetaMask wallet connection.
-- Creation of an auction item.
-- Client-side bid encryption through `@zama-fhe/sdk`.
-- Submission of an encrypted bid to the configured Sepolia contract.
-- Auction status, bidder count, and remaining-time display.
-- A personal bid-decryption action.
-- Display of the winning bidder after the auction ends.
+## Frontend setup
 
-The current interface models one active auction at a time.
+Requirements: Node.js 20 or newer and npm.
 
-## Technology
+1. Install the frontend dependencies from the repository root:
 
-- Next.js 16 and React 19
-- TypeScript
-- ethers.js
-- viem
-- Zama FHE SDK
-- Ethereum Sepolia
+   ```bash
+   npm install
+   ```
 
-## Run locally
+2. Copy `.env.example` to `.env.local` and set the address only after the updated backend contract has been deployed to Sepolia:
 
-Use a Node.js version supported by the installed Next.js release.
+   ```env
+   NEXT_PUBLIC_SHADOWBID_CONTRACT_ADDRESS=0xYourDeployedContractAddress
+   ```
 
-```bash
-npm install
-npm run dev
-```
+3. Start the frontend:
+
+   ```bash
+   npm run dev
+   ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Useful scripts:
+Other frontend commands:
 
 ```bash
-npm run dev      # local development
-npm run build    # production build
-npm run start    # serve the production build
-npm run lint     # run ESLint
+npm run build
+npm run start
+npm run lint
 ```
 
-## Deployed contract
+The frontend uses MetaMask, ethers.js, viem, and the Zama TypeScript SDK. Use Sepolia in the wallet. A contract address is intentionally not prefilled: the older address in the original UI has not been verified against the new backend ABI.
 
-The frontend currently references this Sepolia contract address in `src/app/page.tsx`:
+## Backend setup
 
-`0x6E982C41697225350F753b5E85D0322BcDEa1Cd4`
+The Hardhat project is inside `backend/`. From that directory:
 
-The frontend ABI expects these functions:
+```bash
+npm install
+npm run compile
+npm test
+```
 
-- `startAuction(string)`
-- `placeBid(bytes32)`
-- `endAuction()`
-- `getMyBid()`
-- `ended()`
-- `started()`
-- `highestBidder()`
-- `itemName()`
-- `getBidderCount()`
-- `getTimeLeft()`
+The local test suite covers basic encrypted input submission, personal score decryption, duplicate submission rejection, timer enforcement, and empty-round handling. The encrypted winner-comparison and public winner-decryption flow still need a complete end-to-end test.
 
-Make sure this ABI matches the deployed contract exactly.
+To configure Sepolia deployment later, copy `backend/.env.example` to `backend/.env` and provide a Sepolia RPC URL and a dedicated testnet deployer private key. Never commit a real private key, seed phrase, or `.env` file.
 
-## FHE review checklist
+**No deployment script has been added yet.** Compile and test the backend before creating a deployment script or deploying it.
 
-Before treating ShadowBid as a working confidential auction, verify the deployed Solidity source and tests for all of the following:
+## Confidentiality design
 
-1. **Encrypted input validation:** user-provided ciphertexts must be validated using the appropriate external encrypted-input type and proof. Zama's sealed-bid auction example uses `FHE.fromExternal(encryptedAmount, inputProof)`.
-2. **Encrypted winner comparison:** bids should be compared while encrypted, with encrypted conditional selection used to update the leading bid and bidder.
-3. **Access control:** the contract must have permission to compute on the encrypted state, and personal bid decryption must be limited to the relevant bidder.
-4. **Auction lifecycle:** the contract must enforce start/end times and prevent bids after the auction closes.
-5. **Result verification:** the winner reveal must follow the protocol's supported decryption and proof-verification flow.
-6. **Fairness edge cases:** define and test tie handling, repeated bids, invalid bids, and empty auctions.
+The backend uses Zama FHEVM encrypted inputs. The contract validates an input handle together with its proof, compares encrypted demo scores, and selects an encrypted leading score and winner address. After a round closes, the winning address is made publicly decryptable; the returned decryption proof is checked on-chain before the winner is stored.
 
-Official references:
-- [Zama Season 5: Confidential Gaming](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming)
+The round name, round timing, bidder addresses, and bidder count are public. Individual scores are intended to remain encrypted.
+
+## Current limitations
+
+- The backend has been added as a new workspace, but it has not yet been compiled or tested in this working environment.
+- The winner-comparison and public-decryption path still requires end-to-end tests.
+- A deployment task and a verified Sepolia contract address are not yet available.
+- The frontend's image upload is only a browser-local preview; it does not upload an image for other participants.
+- The prototype has not undergone an independent security audit.
+
+## Official references
+
+- [Zama Developer Program: Confidential Gaming](https://www.zama.org/post/zama-developer-program-mainnet-season-5-confidential-gaming)
 - [Zama sealed-bid auction tutorial](https://github.com/zama-ai/fhevm/blob/main/docs/examples/sealed-bid-auction-tutorial.md)
 - [Zama encrypted inputs guide](https://docs.zama.org/protocol/solidity-guides/smart-contract/inputs)
-- [Zama user decryption example](https://docs.zama.org/protocol/examples/basic/decryption/fhe-user-decrypt-single-value)
-
-## Current repository limitation
-
-This GitHub repository currently contains the Next.js frontend, but does not include the Solidity contract source, deployment scripts, or automated contract tests. Those are important for reviewers to reproduce the deployment and verify the confidentiality design. Add them (or link a public contract repository) before the final submission.
-
-The item image upload currently creates a local browser preview; it is not uploaded to shared storage, so other participants will not automatically see it. The current bidder-count presentation also should not be interpreted as an on-chain maximum unless that limit is enforced by the contract.
+- [Zama encrypt and decrypt guide](https://github.com/zama-ai/sdk/blob/main/docs/gitbook/src/guides/encrypt-decrypt.md)
