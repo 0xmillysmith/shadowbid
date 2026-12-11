@@ -15,16 +15,20 @@ import { web } from "@zama-fhe/sdk/web";
 import { createPublicClient, createWalletClient, custom, http } from "viem";
 import { sepolia } from "viem/chains";
 
-const CONTRACT_ADDRESS = "0x6E982C41697225350F753b5E85D0322BcDEa1Cd4";
+const CONTRACT_ADDRESS =
+  process.env.NEXT_PUBLIC_SHADOWBID_CONTRACT_ADDRESS || "";
 
 const ABI = [
   "function startAuction(string _itemName) external",
-  "function placeBid(bytes32 encryptedAmount) external",
+  "function placeBid(bytes32 encryptedScore, bytes inputProof) external",
   "function endAuction() external",
+  "function finalizeWinner(uint256 auctionId, bytes abiEncodedClearResult, bytes decryptionProof) external",
   "function getMyBid() external view returns (bytes32)",
   "function ended() external view returns (bool)",
   "function started() external view returns (bool)",
+  "function winnerFinalized() external view returns (bool)",
   "function highestBidder() external view returns (address)",
+  "function currentAuctionId() external view returns (uint256)",
   "function itemName() external view returns (string)",
   "function getBidderCount() external view returns (uint256)",
   "function getTimeLeft() external view returns (uint256)",
@@ -40,6 +44,7 @@ export default function Home() {
   const [started, setStarted] = useState(false);
   const [ended, setEnded] = useState(false);
   const [winner, setWinner] = useState("");
+  const [winnerFinalized, setWinnerFinalized] = useState(false);
   const [itemName, setItemName] = useState("");
   const [bidderCount, setBidderCount] = useState(0);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -62,12 +67,17 @@ export default function Home() {
 
   async function loadInfo() {
     try {
+      if (!ethers.isAddress(CONTRACT_ADDRESS) || CONTRACT_ADDRESS === ethers.ZeroAddress) {
+        setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
+        return;
+      }
       const provider = new ethers.BrowserProvider(window.ethereum);
       const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, provider);
 
-      const [isStarted, isEnded, name, count, time] = await Promise.all([
+      const [isStarted, isEnded, isWinnerFinalized, name, count, time] = await Promise.all([
         contract.started(),
         contract.ended(),
+        contract.winnerFinalized(),
         contract.itemName(),
         contract.getBidderCount(),
         contract.getTimeLeft(),
@@ -75,13 +85,16 @@ export default function Home() {
 
       setStarted(isStarted);
       setEnded(isEnded);
+      setWinnerFinalized(isWinnerFinalized);
       setItemName(name);
       setBidderCount(Number(count));
       setTimeLeft(Number(time));
 
-      if (isEnded) {
+      if (isEnded && isWinnerFinalized) {
         const w = await contract.highestBidder();
         setWinner(w);
+      } else {
+        setWinner("");
       }
     } catch (err) {
       console.error(err);
@@ -106,7 +119,10 @@ export default function Home() {
   }
 
   async function startAuction() {
-    if (!itemNameInput.trim()) return setStatus("Enter what is being auctioned");
+    if (!ethers.isAddress(CONTRACT_ADDRESS) || CONTRACT_ADDRESS === ethers.ZeroAddress) {
+      return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
+    }
+    if (!itemNameInput.trim()) return setStatus("Enter a round name");
     setStatus("Starting auction...");
     const provider = new ethers.BrowserProvider(window.ethereum);
     const signer = await provider.getSigner();
@@ -119,10 +135,17 @@ export default function Home() {
   }
 
   async function placeBid() {
-    if (!bidAmount || isNaN(Number(bidAmount)) || Number(bidAmount) <= 0) {
-      return setStatus("Enter a valid bid amount");
+    if (!ethers.isAddress(CONTRACT_ADDRESS) || CONTRACT_ADDRESS === ethers.ZeroAddress) {
+      return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
     }
-    setStatus("Placing encrypted bid...");
+    if (
+      !/^\\d+$/.test(bidAmount) ||
+      BigInt(bidAmount || "0") <= 0n ||
+      BigInt(bidAmount || "0") > 18446744073709551615n
+    ) {
+      return setStatus("Enter a whole-number demo score between 1 and 2^64 - 1");
+    }
+    setStatus("Encrypting your demo score...");
 
     const provider = new ethers.BrowserProvider(window.ethereum);
     const signer = await provider.getSigner();
@@ -143,10 +166,14 @@ export default function Home() {
     });
 
     const sdk = new ZamaSDK(config);
-    const encrypted = await sdk.encrypt(CONTRACT_ADDRESS, Number(bidAmount));
+    const { encryptedValues, inputProof } = await sdk.encrypt({
+      values: [{ value: BigInt(bidAmount), type: "euint64" }],
+      contractAddress: CONTRACT_ADDRESS as `0x${string}`,
+      userAddress: address as `0x${string}`,
+    });
 
     const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
-    const tx = await contract.placeBid(encrypted.handles[0]);
+    const tx = await contract.placeBid(encryptedValues[0], inputProof);
     await tx.wait();
 
     setStatus("Bid placed successfully");
@@ -155,7 +182,10 @@ export default function Home() {
   }
 
   async function revealMyBid() {
-    setStatus("Decrypting your bid...");
+    if (!ethers.isAddress(CONTRACT_ADDRESS) || CONTRACT_ADDRESS === ethers.ZeroAddress) {
+      return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
+    }
+    setStatus("Decrypting your score...");
     try {
       const provider = new ethers.BrowserProvider(window.ethereum);
       const signer = await provider.getSigner();
@@ -191,14 +221,72 @@ export default function Home() {
   }
 
   async function endAuction() {
-    setStatus("Ending auction...");
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    const signer = await provider.getSigner();
-    const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
-    const tx = await contract.endAuction();
-    await tx.wait();
-    setStatus("Auction ended");
-    loadInfo();
+    if (!ethers.isAddress(CONTRACT_ADDRESS) || CONTRACT_ADDRESS === ethers.ZeroAddress) {
+      return setStatus("The updated ShadowBid contract has not been deployed/configured yet.");
+    }
+
+    try {
+      setStatus("Ending round...");
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const address = await signer.getAddress();
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+      const tx = await contract.endAuction();
+      const receipt = await tx.wait();
+
+      const count = Number(await contract.getBidderCount());
+      if (count === 0) {
+        setStatus("Round ended. No scores were submitted.");
+        await loadInfo();
+        return;
+      }
+
+      const endedEvent = receipt.logs
+        .map((log: any) => {
+          try {
+            return contract.interface.parseLog(log);
+          } catch {
+            return null;
+          }
+        })
+        .find((event: any) => event?.name === "AuctionEnded");
+
+      const winnerHandle = endedEvent?.args?.encryptedWinnerHandle as string | undefined;
+      if (!winnerHandle) {
+        throw new Error("Could not find the encrypted winner handle in the transaction.");
+      }
+
+      setStatus("Verifying the encrypted winner...");
+      const publicClient = createPublicClient({ chain: sepolia, transport: http() });
+      const walletClient = createWalletClient({
+        account: address as `0x${string}`,
+        chain: sepolia,
+        transport: custom(window.ethereum),
+      });
+
+      const config = createConfig({
+        chains: [sepoliaFhe],
+        publicClient,
+        walletClient,
+        relayers: { [sepoliaFhe.id]: web() },
+      });
+
+      const sdk = new ZamaSDK(config);
+      const result = await sdk.decryption.decryptPublicValues([winnerHandle]);
+      const auctionId = await contract.currentAuctionId();
+
+      const finalizeTx = await contract.finalizeWinner(
+        auctionId,
+        result.abiEncodedClearValues,
+        result.decryptionProof,
+      );
+      await finalizeTx.wait();
+
+      setStatus("Round ended. Winner successfully verified.");
+      await loadInfo();
+    } catch (err: any) {
+      setStatus(err.shortMessage || err.message || "Could not verify the winner.");
+    }
   }
 
   return (
@@ -208,7 +296,7 @@ export default function Home() {
         <h1 className="text-5xl font-black tracking-tighter">
           SHADOW<span className="text-yellow-400">BID</span>
         </h1>
-        <p className="text-zinc-400 mt-2">Confidential Auction</p>
+        <p className="text-zinc-400 mt-2">Confidential Sealed-Bid Game</p>
 
         {!account ? (
           <button
@@ -222,13 +310,13 @@ export default function Home() {
             <p className="text-sm text-zinc-400">{account.slice(0, 6)}…{account.slice(-4)}</p>
 
             {/* Start Auction (anyone) */}
-            {(!started || ended) && (
+            {(!started || (ended && winnerFinalized)) && (
               <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-5 text-left">
                 <p className="text-sm text-zinc-400 mb-3 text-center">Start a New Auction</p>
                 
                 <input
                   type="text"
-                  placeholder="Item name (e.g. Gold Bar, Rare Painting)"
+                  placeholder="Round name (e.g. Secret Challenge)"
                   value={itemNameInput}
                   onChange={(e) => setItemNameInput(e.target.value)}
                   className="w-full bg-black border border-zinc-700 rounded-xl px-4 py-3 mb-3"
@@ -255,7 +343,7 @@ export default function Home() {
                   onClick={startAuction}
                   className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold py-3 rounded-xl"
                 >
-                  Start 2-Minute Auction
+                  Start 2-Minute Demo Round
                 </button>
               </div>
             )}
@@ -292,7 +380,7 @@ export default function Home() {
               <div>
                 <input
                   type="number"
-                  placeholder="Your secret bid amount"
+                  placeholder="Your private demo score (whole points)"
                   value={bidAmount}
                   onChange={(e) => setBidAmount(e.target.value)}
                   className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 mb-3"
@@ -301,7 +389,7 @@ export default function Home() {
                   onClick={placeBid}
                   className="w-full bg-blue-600 hover:bg-blue-500 py-3 rounded-xl font-medium"
                 >
-                  Place Encrypted Bid
+                  Submit Encrypted Score
                 </button>
               </div>
             )}
@@ -311,7 +399,7 @@ export default function Home() {
                 onClick={revealMyBid}
                 className="w-full bg-purple-600 hover:bg-purple-500 py-3 rounded-xl font-medium"
               >
-                Decrypt My Bid
+                Decrypt My Score
               </button>
             )}
 
@@ -321,7 +409,7 @@ export default function Home() {
                 onClick={endAuction}
                 className="w-full bg-red-600 hover:bg-red-500 py-3 rounded-xl font-medium"
               >
-                End Auction & Announce Winner
+                End Round & Verify Winner
               </button>
             )}
 
@@ -336,7 +424,7 @@ export default function Home() {
 
             {myBid && (
               <div className="text-2xl font-bold text-green-400">
-                Your bid: ${myBid}
+                Your score: ${myBid} points
               </div>
             )}
 
@@ -345,7 +433,11 @@ export default function Home() {
         )}
 
         <p className="text-xs text-zinc-600 mt-12">
-          Contract: {CONTRACT_ADDRESS.slice(0, 6)}…{CONTRACT_ADDRESS.slice(-4)}
+          {CONTRACT_ADDRESS ? (
+          <>Contract: {CONTRACT_ADDRESS.slice(0, 6)}…{CONTRACT_ADDRESS.slice(-4)}</>
+        ) : (
+          "Backend contract address not configured yet"
+        )}
         </p>
       </div>
     </div>
